@@ -1,6 +1,3 @@
-#!/usr/bin/env python
-# coding: utf-8
-
 import os
 import re
 import logging
@@ -42,13 +39,11 @@ import torch._dynamo
 torch._dynamo.config.disable = True
 
 
-###############################################################################
-# Logging Setup: Log to both console and file.
-###############################################################################
+
 def setup_logging(log_file: str = "training_log.txt") -> logging.Logger:
     logger = logging.getLogger()
     logger.setLevel(logging.INFO)
-    # Remove any existing handlers
+    
     for handler in logger.handlers[:]:
         logger.removeHandler(handler)
     
@@ -69,9 +64,7 @@ def setup_logging(log_file: str = "training_log.txt") -> logging.Logger:
 logger = setup_logging()
 
 
-###############################################################################
-# Custom Transform to Remove Unwanted Keys
-###############################################################################
+
 class RemoveKeysd(MapTransform):
     """
     Remove unwanted keys from the data dictionary.
@@ -86,10 +79,6 @@ class RemoveKeysd(MapTransform):
             d.pop(key, None)
         return d
 
-
-###############################################################################
-# Utility Functions
-###############################################################################
 def load_nii_from_zip(zip_url: str, file_path: str) -> nib.Nifti1Image:
     """
     Download a zip file (if needed) and extract a NIfTI file.
@@ -143,16 +132,16 @@ def combine_labels(data: Dict[str, np.ndarray]) -> Dict[str, np.ndarray]:
       - Azygos: assign 3 where label_azygos > 0.
       - Esophagus: assign 4 where label_esophagus > 0.
     """
-    # Start with background = 0
+    
     label = np.zeros_like(data["label_lymph"], dtype=np.int64)
     
-    # Assign lymph nodes (class 1)
+    
     label[data["label_lymph"] > 0] = 1
-    # Override with subclavian carotid arteries (class 2)
+    
     label[data["label_subcar"] > 0] = 2
-    # Override with azygos (class 3)
+    
     label[data["label_azygos"] > 0] = 3
-    # Override with esophagus (class 4)
+    
     label[data["label_esophagus"] > 0] = 4
     
     data["label"] = label
@@ -197,7 +186,7 @@ def prepare_data(extract_path: str) -> Tuple[List[str], List[str], List[str], Li
     return image_paths, lymph_label_paths, subcar_label_paths, azygos_label_paths, esophagus_label_paths
 
 
-# Top-level identity function (replaces lambda) so it is picklable.
+
 def identity(x):
     return x
 
@@ -270,10 +259,6 @@ def build_model(device: torch.device) -> torch.nn.Module:
     logger.info("Model moved to device successfully!")
     return model
 
-
-###############################################################################
-# Training and Validation Functions
-###############################################################################
 def train_epoch(model: torch.nn.Module, 
                 loader: DataLoader, 
                 loss_function: torch.nn.Module,
@@ -323,20 +308,15 @@ def validate_epoch(model: torch.nn.Module,
         for batch in loader:
             val_inputs = batch["image"].to(device)
             val_labels = batch["label"].to(device)
-            # Use a small sliding window batch size to reduce memory
+            
             val_outputs = sliding_window_inference(val_inputs, (96, 96, 96), 1, model)
-            # Move predictions and ground truth to CPU for metric computation
+            
             dice_metric(y_pred=val_outputs.cpu(), y=val_labels.cpu())
-            torch.cuda.empty_cache()  # clear unused memory
+            torch.cuda.empty_cache()  
     dice_score = dice_metric.aggregate().item()
     dice_metric.reset()
     return dice_score
 
-
-
-###############################################################################
-# Main Training Function
-###############################################################################
 def training_main():
     # Device Setup
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -353,12 +333,12 @@ def training_main():
             device = torch.device("cpu")
             logger.info("Falling back to CPU.")
     
-    # Data Preparation
+    
     extract_path = r"C:\Users\niman\OneDrive\Desktop\TER_IPC\src\cached_lynos"
     (image_paths, lymph_label_paths, subcar_label_paths, 
      azygos_label_paths, esophagus_label_paths) = prepare_data(extract_path)
     
-    # Split the data into training and validation sets (80/20 split)
+    
     (train_imgs, val_imgs, 
      train_lymph, val_lymph, 
      train_subcar, val_subcar, 
@@ -368,7 +348,7 @@ def training_main():
          test_size=0.2, random_state=42
     )
     
-    # Build training/validation dictionaries including all masks.
+    
     train_data = [
         {
             "image": img,
@@ -394,7 +374,7 @@ def training_main():
     
     train_loader, val_loader = create_dataloaders(train_data, val_data, num_workers=0)
     
-    # Build Model, Loss, Optimizer, and Metrics
+    
     model = build_model(device)
     loss_function = DiceLoss(to_onehot_y=True, softmax=True)
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-4)
@@ -402,7 +382,7 @@ def training_main():
         group["capturable"] = True
     dice_metric = DiceMetric(include_background=False, reduction="mean", get_not_nans=False)
     
-    # Debug: One forward-backward pass on one batch
+    
     logger.info("DEBUG: Testing one forward-backward pass on one batch")
     model.train()
     batch_data = next(iter(train_loader))
@@ -417,11 +397,11 @@ def training_main():
     optimizer.step()
     logger.info("DEBUG: Forward-backward pass successful.\n")
     
-    # Training Loop
+    
     num_epochs = 50
     best_metric = -1.0
     best_metric_epoch = -1
-    use_amp = device.type == "cuda"  # Enable mixed precision if on GPU
+    use_amp = device.type == "cuda"  
     
     for epoch in range(num_epochs):
         start_time = time()
@@ -443,7 +423,7 @@ def training_main():
     
     logger.info(f"Best validation Dice Score: {best_metric:.4f} at epoch {best_metric_epoch}")
     
-    # Visualization of Results using best model
+    
     model.load_state_dict(torch.load("best_metric_model.pth", map_location=device))
     model.eval()
     with torch.no_grad():
